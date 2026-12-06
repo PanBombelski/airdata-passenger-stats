@@ -22,16 +22,24 @@ const mediaCiemny = window.matchMedia('(prefers-color-scheme: dark)');
 function odczytaj(klucz, domyslna) {
   try {
     return localStorage.getItem(klucz) || domyslna;
-  } catch (blad) {
+  } catch {
     return domyslna;
   }
+}
+
+// Dozwolone wartości motywu (allowlist). Wartość z pamięci przeglądarki
+// mogła zostać zmieniona ręcznie – nieznaną zastępujemy domyślną.
+const MOTYWY = ['light', 'dark', 'system'];
+function odczytajMotyw() {
+  const wartosc = odczytaj(KLUCZ_MOTYW, 'system');
+  return MOTYWY.includes(wartosc) ? wartosc : 'system';
 }
 
 // Zapis do localStorage, z tym samym zabezpieczeniem.
 function zapisz(klucz, wartosc) {
   try {
     localStorage.setItem(klucz, wartosc);
-  } catch (blad) {
+  } catch {
     // Brak zapisu nie psuje strony, ustawienie działa do odświeżenia.
   }
 }
@@ -49,8 +57,9 @@ function zastosujLitery(poziom) {
 }
 
 // Od razu po wczytaniu skryptu (przed pokazaniem strony)
-zastosujMotyw(odczytaj(KLUCZ_MOTYW, 'system'));
-let poziomLiter = Number(odczytaj(KLUCZ_LITERY, '1'));
+zastosujMotyw(odczytajMotyw());
+const zapisanyPoziom = odczytaj(KLUCZ_LITERY, '1');
+let poziomLiter = /^[0-3]$/.test(zapisanyPoziom) ? Number(zapisanyPoziom) : 1;
 if (!Number.isInteger(poziomLiter) || poziomLiter < 0 || poziomLiter > 3) {
   poziomLiter = 1;
 }
@@ -58,7 +67,7 @@ zastosujLitery(poziomLiter);
 
 // Gdy użytkownik zmieni motyw systemu, a my mamy „Jak system”, dopasowujemy się
 mediaCiemny.addEventListener('change', function () {
-  if (odczytaj(KLUCZ_MOTYW, 'system') === 'system') {
+  if (odczytajMotyw() === 'system') {
     zastosujMotyw('system');
   }
 });
@@ -116,12 +125,14 @@ document.addEventListener('DOMContentLoaded', function () {
   opcje.forEach(function (przycisk) {
     przycisk.addEventListener('click', function () {
       const wybor = przycisk.dataset.motyw;
-      zapisz(KLUCZ_MOTYW, wybor);
+      if (MOTYWY.includes(wybor)) {
+        zapisz(KLUCZ_MOTYW, wybor);
+      }
       zastosujMotyw(wybor);
       zaznaczOpcje(wybor);
     });
   });
-  zaznaczOpcje(odczytaj(KLUCZ_MOTYW, 'system'));
+  zaznaczOpcje(odczytajMotyw());
 
   // --- Wielkość liter ---
   function zmienLitery(zmiana) {

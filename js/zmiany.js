@@ -1,4 +1,5 @@
 'use strict';
+/* global AeroStatDane */ // obiekt z js/dane.js
 // =========================================================
 // zmiany.js – strona „Zmiany”: które lotniska najbardziej
 // wzrosły albo spadły między dwoma wybranymi latami.
@@ -30,30 +31,6 @@ let aktualnePominiete = [];
 
 function pokazStatus(tekst) {
   statusElement.textContent = tekst;
-}
-
-// Ten sam parser co w rankingu: czyta data/LOTY.csv (średniki, UTF-8 z BOM lub bez)
-function parsujCSV(tekst) {
-  const wiersze = tekst.replace(/^﻿/, '').trim().split(/\r?\n/);
-  const naglowki = wiersze.shift().split(';').map(k => k.trim());
-  const wymagane = ['port_lotniczy', 'rok', 'kwartal', 'liczba_pasazerow', 'liczba_operacji_pasazerskich'];
-  if (!wymagane.every(n => naglowki.includes(n))) {
-    throw new Error('Plik CSV nie zawiera wymaganych kolumn.');
-  }
-
-  return wiersze.filter(w => w.trim()).map(w => {
-    const pola = w.split(';');
-    const obiekt = Object.fromEntries(naglowki.map((n, i) => [n, (pola[i] || '').trim()]));
-    return {
-      lotnisko: obiekt.port_lotniczy,
-      rok: Number(obiekt.rok),
-      kwartal: Number(obiekt.kwartal),
-      pasazerowie: obiekt.liczba_pasazerow === '' ? null : Number(obiekt.liczba_pasazerow),
-      operacje: obiekt.liczba_operacji_pasazerskich === '' ? null : Number(obiekt.liczba_operacji_pasazerskich)
-    };
-  }).filter(w => w.lotnisko && Number.isInteger(w.rok) &&
-    Number.isInteger(w.kwartal) && w.kwartal >= 1 && w.kwartal <= 4 &&
-    [w.pasazerowie, w.operacje].every(v => v === null || (Number.isFinite(v) && v >= 0)));
 }
 
 // Wypełnia listy lat (wszystkie lata z pliku)
@@ -198,30 +175,24 @@ function pobierzCSV() {
     w.wartoscB,
     w.zmiana,
     w.procent === null ? '' : w.procent.toFixed(1).replace('.', ',')
-  ].join(';'));
-  const blob = new Blob(['﻿' + [naglowek, ...wiersze].join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `zmiany-${metryka}-${rokPoczatkowySelect.value}-${rokKoncowySelect.value}-${kierunekSelect.value}.csv`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  ]);
+  const nazwaPliku = `zmiany-${metryka}-${rokPoczatkowySelect.value}-${rokKoncowySelect.value}-${kierunekSelect.value}.csv`;
+  // Wspólna funkcja eksportu: BOM, średniki i ochrona przed formułami (js/dane.js)
+  AeroStatDane.pobierzPlikCSV(nazwaPliku, naglowek.split(';'), wiersze);
 }
 
 async function start() {
   try {
-    const odpowiedz = await fetch('data/LOTY.csv');
-    if (!odpowiedz.ok) throw new Error(`HTTP ${odpowiedz.status}`);
-    dane = parsujCSV(await odpowiedz.text());
-    if (!dane.length) throw new Error('CSV nie zawiera poprawnych danych.');
+    // Pobranie, kontrola integralności (SHA-256) i walidacja wierszy – js/dane.js
+    dane = await AeroStatDane.wczytajWiersze();
     uzupelnijLata();
     rysujZmiany();
     [metrykaSelect, rokPoczatkowySelect, rokKoncowySelect, kierunekSelect].forEach(select =>
       select.addEventListener('change', rysujZmiany));
     pobierzButton.addEventListener('click', pobierzCSV);
   } catch (blad) {
-    pokazStatus('Nie udało się wczytać data/LOTY.csv. Uruchom stronę przez serwer (patrz instrukcja) i sprawdź nazwę pliku.');
-    console.error('Błąd zmian:', blad);
+    // Komunikat dla użytkownika bez szczegółów technicznych
+    pokazStatus(AeroStatDane.komunikatBledu(blad));
   }
 }
 

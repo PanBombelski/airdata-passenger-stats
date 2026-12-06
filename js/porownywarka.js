@@ -1,4 +1,5 @@
 "use strict";
+/* global AeroStatDane */ // obiekt z js/dane.js
 // AeroStat: porównanie 2–3 lotnisk w wybranym zakresie lat, rocznie lub kwartalnie.
 (() => {
   const $ = id => document.getElementById(id);
@@ -13,19 +14,7 @@
   const number = new Intl.NumberFormat('pl-PL');
   let data = [], current = null;
 
-  function parseCSV(text) {
-    const lines = text.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
-    const headers = lines.shift().split(';').map(s => s.trim());
-    for (const k of ['port_lotniczy','rok','kwartal','liczba_pasazerow','liczba_operacji_pasazerskich']) {
-      if (!headers.includes(k)) throw new Error(`Brak kolumny: ${k}`);
-    }
-    return lines.filter(Boolean).map(line => {
-      const cols = line.split(';');
-      const raw = Object.fromEntries(headers.map((h,i) => [h, (cols[i]||'').trim()]));
-      return {airport:raw.port_lotniczy, year:Number(raw.rok), quarter:Number(raw.kwartal), pasazerowie:raw.liczba_pasazerow === '' ? null : Number(raw.liczba_pasazerow), operacje:raw.liczba_operacji_pasazerskich === '' ? null : Number(raw.liczba_operacji_pasazerskich)};
-    }).filter(d => d.airport && Number.isInteger(d.year) && d.quarter >= 1 && d.quarter <= 4 &&
-      [d.pasazerowie,d.operacje].every(v => v === null || (Number.isFinite(v) && v >= 0)));
-  }
+
   function option(value, title) { const o=document.createElement('option'); o.value=String(value); o.textContent=title; return o; }
   function populate() {
     const names = [...new Set(data.map(d=>d.airport))].sort((a,b)=>a.localeCompare(b,'pl'));
@@ -45,17 +34,12 @@
     download.addEventListener('click',exportCSV);
     render();
   }
-  const escapeCSV = v => `"${String(v).replaceAll('"','""')}"`;
+  // Wspólna funkcja eksportu: BOM, średniki i ochrona przed formułami (js/dane.js)
   function exportCSV() {
     if(!current) return;
-    const lines=[[`Okres (${metricLabel()})`,...current.names].map(escapeCSV).join(';')];
-    for (let i=0;i<current.periods.length;i++) {
-      lines.push([current.periods[i].label,...current.series.map(s=>s.values[i]===null?'':s.values[i])].map(escapeCSV).join(';'));
-    }
-    const csv='\uFEFF'+lines.join('\r\n');
-    const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));
-    const a=document.createElement('a');a.href=url;a.download=`AeroStat_porownanie_${from.value}-${to.value}_${granularity.value}_${metricSelect.value}.csv`;
-    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    const header=[`Okres (${metricLabel()})`,...current.names];
+    const rows=current.periods.map((p,i)=>[p.label,...current.series.map(s=>s.values[i])]);
+    AeroStatDane.pobierzPlikCSV(`AeroStat_porownanie_${from.value}-${to.value}_${granularity.value}_${metricSelect.value}.csv`, header, rows);
   }
   function periodsBetween(start,end,quarterly) {
     const periods=[];
@@ -151,12 +135,13 @@
   }
   async function init() {
     try {
-      const response=await fetch('data/LOTY.csv');
-      if(!response.ok)throw new Error(`HTTP ${response.status}`);
-      data=parseCSV(await response.text());
-      if(!data.length)throw new Error('Plik nie zawiera danych');
+      // Pobranie, kontrola integralności (SHA-256) i walidacja wierszy – js/dane.js
+      data=(await AeroStatDane.wczytajWiersze()).map(w=>({airport:w.lotnisko,year:w.rok,quarter:w.kwartal,pasazerowie:w.pasazerowie,operacje:w.operacje}));
       populate();
-    }catch(e){status.textContent='Nie udało się wczytać data/LOTY.csv. Sprawdź nazwę pliku i uruchom stronę przez Live Server.';console.error(e);}
+    }catch(e){
+      // Komunikat dla użytkownika bez szczegółów technicznych
+      status.textContent=AeroStatDane.komunikatBledu(e);
+    }
   }
   init();
 })();

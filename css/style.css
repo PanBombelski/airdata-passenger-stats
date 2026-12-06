@@ -854,8 +854,12 @@ button:focus-visible {
     display: none; /* w wąskiej stopce zostaje sama ikona */
   }
 
+  /* Cztery linki w stopce: zawijają się do drugiego wiersza zamiast poszerzać stronę */
   .footer-nav {
     gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
   }
 
   .footer-link {
@@ -1059,7 +1063,7 @@ button:focus-visible {
   }
 }
 
-/* Logo z obrazka (img/logo.png): na telefonie mniejsze, żeby zmieścił się cały nagłówek */
+/* Logo z obrazka: na telefonie mniejsze, żeby zmieścił się cały nagłówek */
 @media (max-width: 760px) {
   .logo-img {
     height: 44px;
@@ -1319,4 +1323,78 @@ button:focus-visible {
 /* Wiersz ulubionego lotniska jest lekko podświetlony */
 .fav-row td {
   background: var(--accent-soft);
+}
+
+/* =========================================================
+   STRONA BEZPIECZEŃSTWO: wyniki demonstracji
+   ========================================================= */
+
+.demo-form textarea {
+  font: inherit;
+  padding: 10px 12px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  resize: vertical;
+}
+
+.demo-form textarea:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.demo-wyniki {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) 1fr;
+  gap: 8px 16px;
+  margin: 16px 0;
+  padding: 16px;
+  background: var(--surface-alt);
+  border-radius: 12px;
+}
+
+.demo-wyniki[hidden] {
+  display: none;
+}
+
+.demo-wyniki dt {
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.demo-wyniki dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.demo-kod {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+}
+
+.demo-ocena {
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.demo-przyciski {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.demo-status:empty {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .demo-wyniki {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .demo-wyniki dd {
+    margin-bottom: 8px;
+  }
 }

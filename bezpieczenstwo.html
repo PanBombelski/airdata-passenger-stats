@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bezpieczeństwo – AeroStat</title>
+  <meta name="description" content="Demonstracja funkcji skrótu SHA-256, szyfrowania AES-GCM i kodowania Base64 w projekcie AeroStat.">
+  <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/theme.js"></script>
+  <script src="js/menu.js" defer></script>
+  <script src="js/konto.js" defer></script>
+  <script src="js/dane.js" defer></script>
+  <script src="js/demo.js" defer></script>
+</head>
+<body>
+  <!-- NAGŁÓWEK: logo, menu, przyciski Motyw i Konto (taki sam na każdej stronie) -->
+  <header class="site-header">
+    <div class="header-inner">
+     <a class="logo" href="index.html" aria-label="AeroStat – strona główna">
+    <img src="img/logo-jasny.png" alt="Logo AeroStat" class="logo-img logo-img--jasny">
+    <img src="img/logo-ciemny.png" alt="Logo AeroStat" class="logo-img logo-img--ciemny">
+</a>
+
+      <!-- Przycisk ☰ widoczny tylko na telefonie -->
+      <button class="menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="main-nav">☰</button>
+
+      <nav class="main-nav" id="main-nav" aria-label="Menu główne">
+        <a class="nav-link" href="index.html">Start</a>
+        <a class="nav-link" href="ranking.html">Ranking</a>
+        <a class="nav-link" href="porownywarka.html">Porównywarka</a>
+        <a class="nav-link" href="kontakt.html">Kontakt</a>
+      </nav>
+
+      <div class="header-actions">
+        <!-- MOTYW: chmurka otwiera panel z wyglądem (obsługuje js/theme.js) -->
+        <div class="theme-wrap">
+          <button class="theme-btn" type="button" aria-expanded="false" aria-controls="theme-panel">
+            <svg class="cloud-shape" viewBox="0 0 100 60" aria-hidden="true">
+              <path d="M22 54H80A16 16 0 0 0 80 22A24 24 0 0 0 34 20A18 18 0 0 0 22 54Z"/>
+            </svg>
+            <span class="theme-btn-label">Motyw</span>
+          </button>
+
+          <div class="theme-panel" id="theme-panel" role="group" aria-labelledby="theme-panel-title" hidden>
+            <h2 class="theme-panel-title" id="theme-panel-title">Wygląd strony</h2>
+
+            <p class="theme-panel-label">Motyw</p>
+            <div class="theme-options">
+              <button class="theme-option" type="button" data-motyw="light" aria-pressed="false">Jasny</button>
+              <button class="theme-option" type="button" data-motyw="dark" aria-pressed="false">Ciemny</button>
+              <button class="theme-option" type="button" data-motyw="system" aria-pressed="false">Jak system</button>
+            </div>
+
+            <p class="theme-panel-label">Wielkość liter</p>
+            <div class="theme-litery">
+              <button class="theme-litery-btn" type="button" id="litery-mniej" aria-label="Zmniejsz litery">A−</button>
+              <button class="theme-litery-btn" type="button" id="litery-reset" aria-label="Domyślna wielkość liter">A</button>
+              <button class="theme-litery-btn" type="button" id="litery-wiecej" aria-label="Powiększ litery">A+</button>
+            </div>
+
+            <p class="theme-panel-label">Czytnik</p>
+            <button class="theme-read" type="button" id="czytnik-btn" aria-pressed="false">Czytaj stronę na głos</button>
+            <p class="theme-panel-note" id="czytnik-status">Czyta tytuł i treść strony po polsku.</p>
+          </div>
+        </div>
+
+        <!-- KONTO: okrągły przycisk otwiera panel logowania (obsługuje js/konto.js) -->
+        <div class="account-wrap">
+          <button class="account-btn" type="button" aria-expanded="false" aria-controls="konto-panel">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="8" r="4"/>
+              <path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>
+            </svg>
+            <span>Konto</span>
+          </button>
+
+          <div class="account-panel" id="konto-panel" role="group" aria-labelledby="konto-panel-title" hidden>
+            <h2 class="account-panel-title" id="konto-panel-title">Konto</h2>
+
+            <!-- Widok dla osoby, która nie jest zalogowana -->
+            <div id="konto-logowanie">
+              <form id="login-form" class="account-form">
+                <label for="login-nazwa">Nazwa użytkownika</label>
+                <input id="login-nazwa" name="login" type="text" autocomplete="username" required maxlength="20" spellcheck="false">
+                <label for="login-haslo">Hasło</label>
+                <input id="login-haslo" name="haslo" type="password" autocomplete="current-password" required maxlength="64">
+                <button class="btn btn-primary" type="submit">Zaloguj</button>
+                <p class="account-error" id="login-blad" role="alert"></p>
+              </form>
+              <p class="account-hint">Nie masz konta? <a href="rejestracja.html">Załóż konto</a></p>
+            </div>
+
+            <!-- Widok dla osoby zalogowanej -->
+            <div id="konto-zalogowany" hidden>
+              <p class="account-hello">Zalogowano jako <strong id="konto-nazwa"></strong></p>
+              <h3 class="account-subtitle">Ulubione lotniska</h3>
+              <form id="ulubione-form" class="account-form">
+                <label for="ulubione-wybor">Wybierz lotnisko</label>
+                <select id="ulubione-wybor"></select>
+                <button class="btn btn-secondary" type="submit">Dodaj do ulubionych</button>
+              </form>
+              <ul class="account-favs" id="ulubione-lista"></ul>
+              <button class="btn btn-secondary account-logout" id="wyloguj-btn" type="button">Wyloguj</button>
+            </div>
+
+            <p class="account-message" id="konto-komunikat" role="status"></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="main page">
+    <div class="page-head">
+      <h1>Bezpieczeństwo danych</h1>
+      <p class="lead">Demonstracja mechanizmów użytych w AeroStat: funkcji skrótu, szyfrowania i kodowania. Nie wpisuj tu prawdziwych haseł ani danych osobowych.</p>
+      <p class="demo-status" id="demo-status" role="status"></p>
+    </div>
+
+    <!-- 1. FUNKCJA SKRÓTU SHA-256 -->
+    <section class="panel" aria-labelledby="hash-tytul">
+      <h2 class="panel-title" id="hash-tytul">1. Funkcja skrótu SHA-256 i integralność</h2>
+      <p>Skrót to „odcisk palca” danych o stałej długości (256 bitów). Ten sam tekst daje zawsze ten sam skrót, a zmiana nawet jednego znaku daje zupełnie inny skrót. Ze skrótu nie da się odtworzyć danych.</p>
+      <form id="demo-hash-form" class="account-form demo-form">
+        <label for="demo-hash-tekst">Tekst (do 500 znaków)</label>
+        <textarea id="demo-hash-tekst" name="tekst" rows="3" required maxlength="500">Rzeszów - Jasionka, 2023, kwartał 3: 150000 pasażerów</textarea>
+        <button class="btn btn-primary" type="submit">Oblicz skrót i zmień jeden znak</button>
+        <p class="account-error" id="demo-hash-blad" role="alert"></p>
+      </form>
+      <dl class="demo-wyniki" id="demo-hash-wyniki" hidden>
+        <dt>Tekst oryginalny</dt><dd id="demo-hash-oryginal"></dd>
+        <dt>SHA-256 (oryginał)</dt><dd class="demo-kod" id="demo-hash-skrot-a"></dd>
+        <dt>Tekst po zmianie jednego znaku</dt><dd id="demo-hash-zmieniony"></dd>
+        <dt>SHA-256 (po zmianie)</dt><dd class="demo-kod" id="demo-hash-skrot-b"></dd>
+        <dt>Wynik porównania</dt><dd class="demo-ocena" id="demo-hash-wynik" aria-live="polite"></dd>
+      </dl>
+
+      <h3 class="account-subtitle">Kontrola pliku z danymi aplikacji</h3>
+      <p>Strony z danymi liczą skrót SHA-256 pobranego pliku <code>data/LOTY.csv</code> i porównują go z zapisanym wzorcem. Przy niezgodności dane nie są pokazywane.</p>
+      <p><button class="btn btn-secondary" id="demo-plik-btn" type="button">Sprawdź integralność data/LOTY.csv</button></p>
+      <dl class="demo-wyniki" id="demo-plik-wyniki" hidden>
+        <dt>Oczekiwany skrót</dt><dd class="demo-kod" id="demo-plik-oczekiwany"></dd>
+        <dt>Obliczony skrót</dt><dd class="demo-kod" id="demo-plik-obliczony"></dd>
+        <dt>Wynik</dt><dd class="demo-ocena" id="demo-plik-wynik" aria-live="polite"></dd>
+      </dl>
+    </section>
+
+    <!-- 2. SZYFROWANIE AES-GCM -->
+    <section class="panel" aria-labelledby="aes-tytul">
+      <h2 class="panel-title" id="aes-tytul">2. Szyfrowanie AES-GCM (Web Crypto API)</h2>
+      <p>Szyfrowanie jest odwracalne, ale tylko z kluczem. Klucz AES-256 jest generowany w przeglądarce, zostaje tylko w pamięci tej karty i nie da się go odczytać. Kto ma klucz, odczyta dane, dlatego klucz trzeba chronić tak samo jak same dane.</p>
+      <form id="demo-aes-form" class="account-form demo-form">
+        <label for="demo-aes-tekst">Tekst jawny (do 500 znaków)</label>
+        <textarea id="demo-aes-tekst" name="tekst" rows="2" required maxlength="500">Przykładowa notatka testowa – bez prawdziwych danych</textarea>
+        <button class="btn btn-primary" type="submit">Wygeneruj klucz i zaszyfruj</button>
+        <p class="account-error" id="demo-aes-blad" role="alert"></p>
+      </form>
+      <dl class="demo-wyniki" id="demo-aes-wyniki" hidden>
+        <dt>Tekst jawny</dt><dd id="demo-aes-jawny"></dd>
+        <dt>Wektor IV (Base64)</dt><dd class="demo-kod" id="demo-aes-iv"></dd>
+        <dt>Szyfrogram (Base64)</dt><dd class="demo-kod" id="demo-aes-szyfrogram"></dd>
+        <dt>Po odszyfrowaniu</dt><dd id="demo-aes-odszyfrowany"></dd>
+        <dt>Wynik</dt><dd class="demo-ocena" id="demo-aes-wynik" aria-live="polite"></dd>
+      </dl>
+      <p class="demo-przyciski">
+        <button class="btn btn-secondary" id="demo-aes-odszyfruj" type="button" disabled>Odszyfruj</button>
+        <button class="btn btn-secondary" id="demo-aes-zmien" type="button" disabled>Zmień 1 bit szyfrogramu i odszyfruj</button>
+      </p>
+    </section>
+
+    <!-- 3. KODOWANIE BASE64 -->
+    <section class="panel" aria-labelledby="b64-tytul">
+      <h2 class="panel-title" id="b64-tytul">3. Kodowanie Base64 – to nie jest szyfrowanie</h2>
+      <p>Base64 zapisuje bajty za pomocą 64 znaków tekstowych. Każdy może odkodować wynik bez żadnego klucza, więc Base64 nie chroni haseł ani danych.</p>
+      <form id="demo-b64-form" class="account-form demo-form">
+        <label for="demo-b64-tekst">Tekst (do 500 znaków)</label>
+        <input id="demo-b64-tekst" name="tekst" type="text" required maxlength="500" value="haslo123">
+        <button class="btn btn-primary" type="submit">Zakoduj i odkoduj</button>
+        <p class="account-error" id="demo-b64-blad" role="alert"></p>
+      </form>
+      <dl class="demo-wyniki" id="demo-b64-wyniki" hidden>
+        <dt>Base64</dt><dd class="demo-kod" id="demo-b64-zakodowany"></dd>
+        <dt>Odkodowane bez klucza</dt><dd id="demo-b64-odkodowany"></dd>
+      </dl>
+    </section>
+
+    <!-- 4. PORÓWNANIE I HASŁA -->
+    <section class="panel" aria-labelledby="porownanie-tytul">
+      <h2 class="panel-title" id="porownanie-tytul">4. Skrót, szyfrowanie i kodowanie – różnice</h2>
+      <div class="ranking-tabela-kontener">
+        <table class="ranking-tabela demo-tabela">
+          <thead><tr><th scope="col">Mechanizm</th><th scope="col">Czy da się odwrócić?</th><th scope="col">Klucz</th><th scope="col">Do czego służy</th></tr></thead>
+          <tbody>
+            <tr><td>Skrót (SHA-256)</td><td>Nie</td><td>Nie ma</td><td>Wykrywanie zmian danych (integralność)</td></tr>
+            <tr><td>Szyfrowanie (AES-GCM)</td><td>Tak, tylko z kluczem</td><td>Tajny</td><td>Poufność danych; GCM wykrywa też ich zmianę</td></tr>
+            <tr><td>Kodowanie (Base64)</td><td>Tak, każdy</td><td>Nie ma</td><td>Zapis bajtów jako tekst; zero ochrony</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3 class="account-subtitle">Jak AeroStat przechowuje hasła</h3>
+      <p>Hasło nie jest zapisywane. Przy rejestracji przeglądarka losuje sól i liczy skrót PBKDF2-SHA-256 (600 000 iteracji); w pamięci przeglądarki zostaje tylko sól i skrót. Sam SHA-256 nie nadaje się do haseł, bo jest bardzo szybki i ułatwia zgadywanie. W prawdziwej aplikacji hasła przechowuje serwer, a skrót liczy wolna funkcja, np. Argon2id.</p>
+      <p class="note"><strong>Ograniczenie:</strong> AeroStat nie ma serwera, więc konta działają tylko w tej przeglądarce. Osoba z dostępem do tego komputera może zmienić zapisane dane, dlatego logowanie w tej wersji nie chroni niczego poufnego.</p>
+    </section>
+  </main>
+
+  <!-- STOPKA: logo, O projekcie, Kontakt, Media (taka sama na każdej stronie) -->
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <a class="logo logo--footer" href="index.html" aria-label="AeroStat – strona główna">
+    <img src="img/logo-jasny.png" alt="Logo AeroStat" class="logo-img logo-img--jasny">
+    <img src="img/logo-ciemny.png" alt="Logo AeroStat" class="logo-img logo-img--ciemny">
+</a>
+
+      <nav class="footer-nav" aria-label="Stopka">
+        <a class="footer-link" href="index.html#o-projekcie">O projekcie</a>
+        <a class="footer-link" href="kontakt.html">Kontakt</a>
+        <a class="footer-link" href="bezpieczenstwo.html">Bezpieczeństwo</a>
+        <a class="footer-link footer-link--round" href="kontakt.html#media">Media</a>
+      </nav>
+    </div>
+    <p class="footer-note">Projekt zaliczeniowy · Politechnika Rzeszowska · dane: dane.gov.pl</p>
+  </footer>
+</body>
+</html>

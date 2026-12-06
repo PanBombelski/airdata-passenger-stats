@@ -2,6 +2,8 @@
 <html lang="pl">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kontakt – AeroStat</title>
   <meta name="description" content="Kontakt oraz źródła danych projektu AeroStat.">
@@ -78,11 +80,11 @@
 
             <!-- Widok dla osoby, która nie jest zalogowana -->
             <div id="konto-logowanie">
-              <form id="login-form" class="account-form" novalidate>
+              <form id="login-form" class="account-form">
                 <label for="login-nazwa">Nazwa użytkownika</label>
-                <input id="login-nazwa" name="login" type="text" autocomplete="username">
+                <input id="login-nazwa" name="login" type="text" autocomplete="username" required maxlength="20" spellcheck="false">
                 <label for="login-haslo">Hasło</label>
-                <input id="login-haslo" name="haslo" type="password" autocomplete="current-password">
+                <input id="login-haslo" name="haslo" type="password" autocomplete="current-password" required maxlength="64">
                 <button class="btn btn-primary" type="submit">Zaloguj</button>
                 <p class="account-error" id="login-blad" role="alert"></p>
               </form>
@@ -154,6 +156,7 @@
       <nav class="footer-nav" aria-label="Stopka">
         <a class="footer-link" href="index.html#o-projekcie">O projekcie</a>
         <a class="footer-link" href="kontakt.html">Kontakt</a>
+        <a class="footer-link" href="bezpieczenstwo.html">Bezpieczeństwo</a>
         <a class="footer-link footer-link--round" href="kontakt.html#media">Media</a>
       </nav>
     </div>

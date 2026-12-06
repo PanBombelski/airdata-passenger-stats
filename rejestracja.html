@@ -2,6 +2,8 @@
 <html lang="pl">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Rejestracja – AeroStat</title>
   <meta name="description" content="Załóż konto w serwisie AeroStat.">
@@ -79,11 +81,11 @@
 
             <!-- Widok dla osoby, która nie jest zalogowana -->
             <div id="konto-logowanie">
-              <form id="login-form" class="account-form" novalidate>
+              <form id="login-form" class="account-form">
                 <label for="login-nazwa">Nazwa użytkownika</label>
-                <input id="login-nazwa" name="login" type="text" autocomplete="username">
+                <input id="login-nazwa" name="login" type="text" autocomplete="username" required maxlength="20" spellcheck="false">
                 <label for="login-haslo">Hasło</label>
-                <input id="login-haslo" name="haslo" type="password" autocomplete="current-password">
+                <input id="login-haslo" name="haslo" type="password" autocomplete="current-password" required maxlength="64">
                 <button class="btn btn-primary" type="submit">Zaloguj</button>
                 <p class="account-error" id="login-blad" role="alert"></p>
               </form>
@@ -118,13 +120,23 @@
 
     <section class="panel" aria-labelledby="rej-tytul">
       <h2 class="panel-title" id="rej-tytul">Nowe konto</h2>
-      <form id="rejestracja-form" class="account-form account-form--page" novalidate>
+      <form id="rejestracja-form" class="account-form account-form--page">
         <label for="rej-login">Nazwa użytkownika</label>
-        <input id="rej-login" name="login" type="text" autocomplete="username">
+        <input id="rej-login" name="login" type="text" autocomplete="username" spellcheck="false"
+               required minlength="3" maxlength="20" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,18}[A-Za-z0-9]"
+               title="3–20 znaków: litery bez polskich znaków, cyfry oraz . _ - (na początku i końcu litera lub cyfra)"
+               aria-describedby="rej-login-opis">
+        <p class="account-hint" id="rej-login-opis">3–20 znaków: litery bez polskich znaków, cyfry oraz . _ -</p>
         <label for="rej-haslo">Hasło</label>
-        <input id="rej-haslo" name="haslo" type="password" autocomplete="new-password">
+        <input id="rej-haslo" name="haslo" type="password" autocomplete="new-password"
+               required minlength="8" maxlength="64"
+               pattern="(?=\S*[a-ząćęłńóśźż])(?=\S*[A-ZĄĆĘŁŃÓŚŹŻ])(?=\S*\d)\S{8,64}"
+               title="8–64 znaki bez spacji: mała litera, wielka litera i cyfra"
+               aria-describedby="rej-haslo-opis">
+        <p class="account-hint" id="rej-haslo-opis">8–64 znaki bez spacji, w tym mała litera, wielka litera i cyfra. Nie używaj tu prawdziwego hasła z innych serwisów.</p>
         <label for="rej-haslo2">Powtórz hasło</label>
-        <input id="rej-haslo2" name="haslo2" type="password" autocomplete="new-password">
+        <input id="rej-haslo2" name="haslo2" type="password" autocomplete="new-password"
+               required minlength="8" maxlength="64">
         <button class="btn btn-primary" type="submit">Utwórz konto</button>
         <p class="account-error" id="rejestracja-komunikat" role="alert"></p>
       </form>
@@ -148,6 +160,7 @@
       <nav class="footer-nav" aria-label="Stopka">
         <a class="footer-link" href="index.html#o-projekcie">O projekcie</a>
         <a class="footer-link" href="kontakt.html">Kontakt</a>
+        <a class="footer-link" href="bezpieczenstwo.html">Bezpieczeństwo</a>
         <a class="footer-link footer-link--round" href="kontakt.html#media">Media</a>
       </nav>
     </div>

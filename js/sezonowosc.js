@@ -1,4 +1,5 @@
 "use strict";
+/* global AeroStatDane */ // obiekt z js/dane.js
 
 const airportEl = document.querySelector('#season-airport');
 const yearEl = document.querySelector('#season-year');
@@ -16,23 +17,6 @@ const nf = new Intl.NumberFormat('pl-PL');
 const colors = ['#2b8ad8', '#0d3b6e', '#16b8d9', '#7195d0'];
 let records = [];
 let current = null;
-
-function parseCsv(text) {
-  const lines = text.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
-  const columns = lines.shift().split(';').map(x => x.trim());
-  const required = ['port_lotniczy', 'rok', 'kwartal', 'liczba_pasazerow', 'liczba_operacji_pasazerskich'];
-  if (!required.every(k => columns.includes(k))) throw new Error('Nieprawidłowe kolumny w LOTY.csv.');
-  return lines.filter(line => line.trim()).map(line => {
-    const parts = line.split(';');
-    const get = key => (parts[columns.indexOf(key)] || '').trim();
-    const number = value => value === '' ? null : Number(value);
-    return {airport: get('port_lotniczy'), year: Number(get('rok')),
-      quarter: Number(get('kwartal')), pasazerowie: number(get('liczba_pasazerow')),
-      operacje: number(get('liczba_operacji_pasazerskich'))};
-  }).filter(r => r.airport && Number.isInteger(r.year) && Number.isInteger(r.quarter) &&
-    r.quarter >= 1 && r.quarter <= 4 &&
-    [r.pasazerowie, r.operacje].every(v => v === null || (Number.isFinite(v) && v >= 0)));
-}
 
 function addOptions(select, items) {
   select.replaceChildren();
@@ -134,23 +118,19 @@ function refresh() {
 function download() {
   if (!current) return;
   const header='lotnisko;rok;kwartal;rodzaj_danych;wartosc;udzial_procentowy';
-  const escape = v => `"${String(v).replace(/"/g,'""')}"`;
   const lines=current.quarterValues.map((v,i)=>[
-    escape(current.airport),current.year,i+1,escape(current.metricName),
-    v === null ? '' : v, current.shares ? current.shares[i].toFixed(2).replace('.',',') : ''
-  ].join(';'));
-  const blob=new Blob(['\uFEFF'+[header,...lines].join('\r\n')],{type:'text/csv;charset=utf-8'});
-  const url=URL.createObjectURL(blob); const a=document.createElement('a');
-  a.href=url; a.download=`sezonowosc-${current.year}.csv`; a.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
+    current.airport,current.year,i+1,current.metricName,
+    v, current.shares ? current.shares[i].toFixed(2).replace('.',',') : ''
+  ]);
+  // Wspólna funkcja eksportu: BOM, średniki i ochrona przed formułami (js/dane.js)
+  AeroStatDane.pobierzPlikCSV(`sezonowosc-${current.year}.csv`, header.split(';'), lines);
 }
 
 async function init() {
   try {
-    const response=await fetch('data/LOTY.csv');
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    records=parseCsv(await response.text());
-    if (!records.length) throw new Error('Brak prawidłowych danych w CSV.');
+    // Pobranie, kontrola integralności (SHA-256) i walidacja wierszy – js/dane.js
+    records=(await AeroStatDane.wczytajWiersze()).map(w => ({airport: w.lotnisko, year: w.rok,
+      quarter: w.kwartal, pasazerowie: w.pasazerowie, operacje: w.operacje}));
     addOptions(airportEl,[...new Set(records.map(r=>r.airport))].sort((a,b)=>a.localeCompare(b,'pl')).map(x=>[x,x]));
     addOptions(yearEl,[...new Set(records.map(r=>r.year))].sort((a,b)=>b-a).map(x=>[x,x]));
     airportEl.addEventListener('change',refresh);
@@ -159,7 +139,8 @@ async function init() {
     downloadEl.addEventListener('click',download);
     refresh();
   } catch(err) {
-    statusEl.textContent=`Nie udało się wczytać danych: ${err.message}. Otwórz stronę przez Live Server i sprawdź data/LOTY.csv.`;
+    // Wcześniej użytkownik widział tu err.message (np. „HTTP 404”) – teraz tylko czytelny komunikat
+    statusEl.textContent=AeroStatDane.komunikatBledu(err);
   }
 }
 init();

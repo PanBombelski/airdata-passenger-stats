@@ -1,4 +1,5 @@
 'use strict';
+/* global AeroStatDane */ // obiekt z js/dane.js
 
 const metricSelect = document.querySelector('#ranking-metric');
 const valueLabel = document.querySelector('#ranking-value-label');
@@ -14,29 +15,6 @@ let aktualnyRanking = [];
 
 function pokazStatus(tekst) {
   statusElement.textContent = tekst;
-}
-
-function parsujCSV(tekst) {
-  const wiersze = tekst.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
-  const naglowki = wiersze.shift().split(';').map(k => k.trim());
-  const wymagane = ['port_lotniczy', 'rok', 'kwartal', 'liczba_pasazerow', 'liczba_operacji_pasazerskich'];
-  if (!wymagane.every(n => naglowki.includes(n))) {
-    throw new Error('Plik CSV nie zawiera wymaganych kolumn.');
-  }
-
-  return wiersze.filter(w => w.trim()).map(w => {
-    const pola = w.split(';');
-    const obiekt = Object.fromEntries(naglowki.map((n, i) => [n, (pola[i] || '').trim()]));
-    return {
-      lotnisko: obiekt.port_lotniczy,
-      rok: Number(obiekt.rok),
-      kwartal: Number(obiekt.kwartal),
-      pasazerowie: obiekt.liczba_pasazerow === '' ? null : Number(obiekt.liczba_pasazerow),
-      operacje: obiekt.liczba_operacji_pasazerskich === '' ? null : Number(obiekt.liczba_operacji_pasazerskich)
-    };
-  }).filter(w => w.lotnisko && Number.isInteger(w.rok) &&
-    Number.isInteger(w.kwartal) && w.kwartal >= 1 && w.kwartal <= 4 &&
-    [w.pasazerowie,w.operacje].every(v => v === null || (Number.isFinite(v) && v >= 0)));
 }
 
 function uzupelnijLata() {
@@ -135,23 +113,17 @@ function pobierzCSV() {
   const metric = metricSelect.value;
   const naglowek = `miejsce;port_lotniczy;rok;kwartal;${metric === 'operacje' ? 'liczba_operacji_pasazerskich' : 'liczba_pasazerow'};liczba_dostepnych_kwartalow`;
   const wiersze = aktualnyRanking.map((w, i) =>
-    [i + 1, w.lotnisko, w.rok, calyRok ? 'caly_rok' : kwartalSelect.value,
-      w.wartosc, w.liczbaKwartalow].join(';'));
-  const blob = new Blob(['\uFEFF' + [naglowek, ...wiersze].join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = calyRok ? `ranking-${metric}-${rokSelect.value}-caly-rok.csv` : `ranking-${metric}-${rokSelect.value}-Q${kwartalSelect.value}.csv`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+    [i + 1, w.lotnisko, w.rok, calyRok ? 'caly_rok' : Number(kwartalSelect.value),
+      w.wartosc, w.liczbaKwartalow]);
+  const nazwaPliku = calyRok ? `ranking-${metric}-${rokSelect.value}-caly-rok.csv` : `ranking-${metric}-${rokSelect.value}-Q${kwartalSelect.value}.csv`;
+  // Wspólna funkcja eksportu: BOM, średniki i ochrona przed formułami (js/dane.js)
+  AeroStatDane.pobierzPlikCSV(nazwaPliku, naglowek.split(';'), wiersze);
 }
 
 async function start() {
   try {
-    const odpowiedz = await fetch('data/LOTY.csv');
-    if (!odpowiedz.ok) throw new Error(`HTTP ${odpowiedz.status}`);
-    dane = parsujCSV(await odpowiedz.text());
-    if (!dane.length) throw new Error('CSV nie zawiera poprawnych danych.');
+    // Pobranie, kontrola integralności (SHA-256) i walidacja wierszy – js/dane.js
+    dane = await AeroStatDane.wczytajWiersze();
     uzupelnijLata();
     dodajOpcjeCaloroczna();
     rysujRanking();
@@ -160,8 +132,8 @@ async function start() {
     kwartalSelect.addEventListener('change', rysujRanking);
     pobierzButton.addEventListener('click', pobierzCSV);
   } catch (blad) {
-    pokazStatus('Nie udało się wczytać data/LOTY.csv. Uruchom stronę przez Live Server i sprawdź nazwę pliku.');
-    console.error('Błąd rankingu:', blad);
+    // Komunikat dla użytkownika bez szczegółów technicznych
+    pokazStatus(AeroStatDane.komunikatBledu(blad));
   }
 }
 

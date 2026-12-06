@@ -3,20 +3,51 @@
 // lotniska, strona rejestracji oraz blokada pobierania CSV
 // dla osób niezalogowanych.
 //
-// UWAGA (celowa luka, zapisana w luki.md, pozycja P1):
-// konta i hasła są zapisane jako zwykły tekst w localStorage
-// przeglądarki. Nie ma serwera, więc logowanie działa tylko
-// w tej przeglądarce i nie jest prawdziwym zabezpieczeniem.
-// Nie dodajemy tu szyfrowania – to ma być widoczne i poprawione
-// w późniejszym etapie.
+// Zabezpieczenia (etap „Bezpieczeństwo i ochrona danych”):
+// - hasło NIE jest zapisywane: zapisujemy tylko sól i skrót PBKDF2-SHA-256
+//   (600 000 iteracji, Web Crypto API),
+// - walidacja danych: atrybuty HTML5 + wyrażenia regularne + reguły w JS,
+// - limit nieudanych logowań (blokada na 60 s) i informacja o próbach,
+// - sesja w sessionStorage, ważna 30 minut bez aktywności,
+//   sprawdzana przy każdym odczycie (konto musi istnieć),
+// - dane z pamięci przeglądarki są sprawdzane (allowlist), a nie
+//   przyjmowane bezwarunkowo.
+//
+// OGRANICZENIE: aplikacja nie ma serwera. Wszystko dzieje się
+// w przeglądarce, więc osoba z dostępem do tego komputera może zmienić
+// zapisane dane. Prawdziwe konta wymagają backendu (opis w luki.md).
 // =========================================================
 
-// Nazwy wpisów w localStorage
-const KLUCZ_KONTA = 'aerostat-konta';       // lista: [{ login, haslo }]
-const KLUCZ_SESJA = 'aerostat-sesja';       // login zalogowanej osoby albo null
-const KLUCZ_ULUBIONE = 'aerostat-ulubione'; // obiekt: { login: [nazwy lotnisk] }
+// Nazwy wpisów w pamięci przeglądarki
+const KLUCZ_KONTA = 'aerostat-konta';       // localStorage: [{ login, sol, skrot, iteracje }]
+const KLUCZ_SESJA = 'aerostat-sesja';       // sessionStorage: { login, ostatnio }
+const KLUCZ_ULUBIONE = 'aerostat-ulubione'; // localStorage: { login: [nazwy lotnisk] }
+const KLUCZ_PROBY = 'aerostat-proby';       // localStorage: { login: { nieudane, blokadaDo, odOstatniego } }
 
-// Lotniska z pliku data/LOTY.csv (kolumna port_lotniczy), w kolejności alfabetycznej
+// Limity i reguły
+const ZASADY = {
+  LOGIN_MIN: 3,
+  LOGIN_MAX: 20,
+  HASLO_MIN: 8,
+  HASLO_MAX: 64,
+  MAKS_KONT: 20,              // tyle kont można założyć w jednej przeglądarce
+  MAKS_ULUBIONYCH: 15,        // tyle jest lotnisk w danych
+  MAKS_PROB: 5,               // nieudane logowania przed blokadą
+  BLOKADA_MS: 60 * 1000,      // czas blokady po 5 nieudanych próbach
+  SESJA_MS: 30 * 60 * 1000,   // sesja wygasa po 30 min bez aktywności
+  ITERACJE: 600000            // PBKDF2-SHA-256 (zalecenie OWASP)
+};
+
+// Wyrażenia regularne (allowlist – opisują, co JEST dozwolone)
+// Login: 3–20 znaków, litery a–z / A–Z, cyfry oraz . _ -; na początku i końcu litera lub cyfra
+const WZORZEC_LOGIN = /^[A-Za-z0-9][A-Za-z0-9._-]{1,18}[A-Za-z0-9]$/;
+// Hasło: 8–64 znaki bez spacji, co najmniej jedna mała litera, jedna wielka i jedna cyfra
+const WZORZEC_HASLO = /^(?=\S*[a-ząćęłńóśźż])(?=\S*[A-ZĄĆĘŁŃÓŚŹŻ])(?=\S*\d)\S{8,64}$/;
+// Zapis szesnastkowy soli (16 bajtów) i skrótu (32 bajty)
+const WZORZEC_SOL = /^[0-9a-f]{32}$/;
+const WZORZEC_SKROT = /^[0-9a-f]{64}$/;
+
+// Lotniska z pliku data/LOTY.csv (kolumna port_lotniczy) – allowlist dla ulubionych
 const LOTNISKA = [
   'Bydgoszcz',
   'Gdańsk im. Lecha Wałęsy',
@@ -40,71 +71,268 @@ const LOTNISKA = [
 let otworzPanelKonta = function () {};
 let odswiezPanelKonta = function () {};
 
-// --- Odczyt i zapis z localStorage (zawsze w try/catch) ---
-function odczytaj(klucz, domyslna) {
+// --- Odczyt i zapis pamięci przeglądarki (zawsze w try/catch) ---
+// Uszkodzony JSON albo zablokowana pamięć nie mogą zatrzymać strony.
+function odczytaj(klucz, domyslna, magazyn) {
   try {
-    const tekst = localStorage.getItem(klucz);
+    const tekst = (magazyn || localStorage).getItem(klucz);
     return tekst === null ? domyslna : JSON.parse(tekst);
-  } catch (blad) {
+  } catch {
     return domyslna;
   }
 }
 
-function zapisz(klucz, wartosc) {
+function zapisz(klucz, wartosc, magazyn) {
   try {
-    localStorage.setItem(klucz, JSON.stringify(wartosc));
-  } catch (blad) {
+    (magazyn || localStorage).setItem(klucz, JSON.stringify(wartosc));
+  } catch {
     // Brak zapisu nie psuje strony.
   }
 }
 
-// --- Dane konta ---
-function pobierzKonta() {
-  const lista = odczytaj(KLUCZ_KONTA, []);
-  return Array.isArray(lista) ? lista : [];
+function usun(klucz, magazyn) {
+  try {
+    (magazyn || localStorage).removeItem(klucz);
+  } catch {
+    // Nic nie robimy.
+  }
 }
 
+function czyObiekt(wartosc) {
+  return wartosc !== null && typeof wartosc === 'object' && !Array.isArray(wartosc);
+}
+
+// --- Walidacja ---
+// Długość sprawdzamy PRZED dopasowaniem wyrażenia regularnego.
+function poprawnyLogin(login) {
+  return typeof login === 'string' &&
+    login.length >= ZASADY.LOGIN_MIN && login.length <= ZASADY.LOGIN_MAX &&
+    WZORZEC_LOGIN.test(login);
+}
+
+// Zwraca komunikat błędu albo null, gdy dane są poprawne
+function sprawdzRejestracje(login, haslo, haslo2) {
+  if (login === '' || haslo === '' || haslo2 === '') {
+    return 'Uzupełnij wszystkie pola.';
+  }
+  if (login.length < ZASADY.LOGIN_MIN || login.length > ZASADY.LOGIN_MAX) {
+    return `Nazwa użytkownika musi mieć od ${ZASADY.LOGIN_MIN} do ${ZASADY.LOGIN_MAX} znaków.`;
+  }
+  if (!WZORZEC_LOGIN.test(login)) {
+    return 'Nazwa użytkownika może zawierać tylko litery bez polskich znaków, cyfry oraz . _ - i musi zaczynać się oraz kończyć literą lub cyfrą.';
+  }
+  if (haslo.length < ZASADY.HASLO_MIN || haslo.length > ZASADY.HASLO_MAX) {
+    return `Hasło musi mieć od ${ZASADY.HASLO_MIN} do ${ZASADY.HASLO_MAX} znaków.`;
+  }
+  if (!WZORZEC_HASLO.test(haslo)) {
+    return 'Hasło musi zawierać małą literę, wielką literę i cyfrę oraz nie może zawierać spacji.';
+  }
+  // Reguła zależności między polami: hasło nie może zawierać loginu
+  if (haslo.toLowerCase().includes(login.toLowerCase())) {
+    return 'Hasło nie może zawierać nazwy użytkownika.';
+  }
+  // Reguła zależności między polami: oba hasła muszą być takie same
+  if (haslo !== haslo2) {
+    return 'Hasła nie są takie same.';
+  }
+  return null;
+}
+
+// --- Kryptografia (Web Crypto API) ---
+function naHex(bajty) {
+  return Array.from(new Uint8Array(bajty), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function zHex(tekst) {
+  return new Uint8Array(tekst.match(/../g).map(b => parseInt(b, 16)));
+}
+
+// Skrót hasła: PBKDF2-SHA-256 z solą i dużą liczbą iteracji (celowo wolny).
+// Sam SHA-256 jest za szybki do przechowywania haseł.
+async function skrotHasla(haslo, solHex, iteracje) {
+  const material = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(haslo), 'PBKDF2', false, ['deriveBits']);
+  const bity = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: zHex(solHex), iterations: iteracje }, material, 256);
+  return naHex(bity);
+}
+
+// Porównanie bez wczesnego przerwania (czas nie zależy od miejsca różnicy)
+function rowneTeksty(a, b) {
+  if (a.length !== b.length) {
+    return false;
+  }
+  let roznica = 0;
+  for (let i = 0; i < a.length; i++) {
+    roznica |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return roznica === 0;
+}
+
+// --- Dane kont ---
+// Odczytane konta sprawdzamy: zły rekord jest pomijany, a nie przyjmowany
+function poprawneKonto(konto) {
+  return czyObiekt(konto) && poprawnyLogin(konto.login) &&
+    typeof konto.sol === 'string' && WZORZEC_SOL.test(konto.sol) &&
+    typeof konto.skrot === 'string' && WZORZEC_SKROT.test(konto.skrot) &&
+    Number.isInteger(konto.iteracje) && konto.iteracje >= 100000 && konto.iteracje <= 2000000;
+}
+
+function pobierzKonta() {
+  const lista = odczytaj(KLUCZ_KONTA, []);
+  return Array.isArray(lista) ? lista.filter(poprawneKonto).slice(0, ZASADY.MAKS_KONT) : [];
+}
+
+function znajdzKonto(login) {
+  const szukany = String(login).toLowerCase();
+  return pobierzKonta().find(k => k.login.toLowerCase() === szukany) || null;
+}
+
+// Stare konta (z jawnym hasłem z poprzedniej wersji strony) zamieniamy
+// na skrót, a jawne hasło usuwamy. Usuwamy też starą sesję z localStorage.
+async function migrujStareKonta() {
+  usun(KLUCZ_SESJA, localStorage);
+  const lista = odczytaj(KLUCZ_KONTA, []);
+  if (!Array.isArray(lista) || !lista.some(k => czyObiekt(k) && 'haslo' in k)) {
+    return;
+  }
+  const nowe = [];
+  for (const konto of lista) {
+    if (poprawneKonto(konto)) {
+      nowe.push(konto);
+    } else if (czyObiekt(konto) && poprawnyLogin(konto.login) && typeof konto.haslo === 'string' &&
+               konto.haslo.length <= ZASADY.HASLO_MAX) {
+      const sol = naHex(crypto.getRandomValues(new Uint8Array(16)));
+      nowe.push({ login: konto.login, sol: sol, skrot: await skrotHasla(konto.haslo, sol, ZASADY.ITERACJE), iteracje: ZASADY.ITERACJE });
+    }
+  }
+  zapisz(KLUCZ_KONTA, nowe.slice(0, ZASADY.MAKS_KONT));
+}
+
+// --- Sesja (sessionStorage – znika po zamknięciu karty) ---
+function rozpocznijSesje(login) {
+  zapisz(KLUCZ_SESJA, { login: login, ostatnio: Date.now() }, sessionStorage);
+}
+
+// Zwraca login zalogowanej osoby albo null.
+// Sesja jest ważna tylko, gdy ma poprawny format, nie wygasła
+// i należy do istniejącego konta.
 function pobierzZalogowanego() {
-  return odczytaj(KLUCZ_SESJA, null);
+  const sesja = odczytaj(KLUCZ_SESJA, null, sessionStorage);
+  const teraz = Date.now();
+  const poprawna = czyObiekt(sesja) && poprawnyLogin(sesja.login) &&
+    Number.isFinite(sesja.ostatnio) && sesja.ostatnio <= teraz &&
+    teraz - sesja.ostatnio < ZASADY.SESJA_MS;
+  const konto = poprawna ? znajdzKonto(sesja.login) : null;
+  if (!konto) {
+    if (sesja !== null) {
+      usun(KLUCZ_SESJA, sessionStorage);
+    }
+    return null;
+  }
+  // Aktywność przedłuża sesję
+  if (teraz - sesja.ostatnio > 60 * 1000) {
+    rozpocznijSesje(konto.login);
+  }
+  return konto.login;
+}
+
+function wyloguj() {
+  usun(KLUCZ_SESJA, sessionStorage);
+}
+
+// --- Ulubione (tylko nazwy z listy LOTNISKA, bez powtórzeń) ---
+function oczyscUlubione(lista) {
+  if (!Array.isArray(lista)) {
+    return [];
+  }
+  return lista.filter((nazwa, i) => LOTNISKA.includes(nazwa) && lista.indexOf(nazwa) === i)
+    .slice(0, ZASADY.MAKS_ULUBIONYCH);
 }
 
 function pobierzUlubione(login) {
   const wszystkie = odczytaj(KLUCZ_ULUBIONE, {});
-  const lista = wszystkie[login];
-  return Array.isArray(lista) ? lista : [];
+  return czyObiekt(wszystkie) && Object.prototype.hasOwnProperty.call(wszystkie, login)
+    ? oczyscUlubione(wszystkie[login]) : [];
 }
 
 function zapiszUlubione(login, lista) {
-  const wszystkie = odczytaj(KLUCZ_ULUBIONE, {});
-  wszystkie[login] = lista;
+  const odczytane = odczytaj(KLUCZ_ULUBIONE, {});
+  const wszystkie = czyObiekt(odczytane) ? odczytane : {};
+  wszystkie[login] = oczyscUlubione(lista);
   zapisz(KLUCZ_ULUBIONE, wszystkie);
 }
 
-// Dodaje konto do listy i od razu loguje. Zwraca komunikat błędu albo null.
-function zarejestruj(login, haslo) {
+// --- Nieudane logowania ---
+function pobierzProby(login) {
+  const wszystkie = odczytaj(KLUCZ_PROBY, {});
+  const wpis = czyObiekt(wszystkie) ? wszystkie[login.toLowerCase()] : null;
+  return {
+    nieudane: czyObiekt(wpis) && Number.isInteger(wpis.nieudane) ? wpis.nieudane : 0,
+    blokadaDo: czyObiekt(wpis) && Number.isFinite(wpis.blokadaDo) ? wpis.blokadaDo : 0,
+    odOstatniego: czyObiekt(wpis) && Number.isInteger(wpis.odOstatniego) ? wpis.odOstatniego : 0
+  };
+}
+
+function zapiszProby(login, wpis) {
+  const odczytane = odczytaj(KLUCZ_PROBY, {});
+  const wszystkie = czyObiekt(odczytane) ? odczytane : {};
+  wszystkie[login.toLowerCase()] = wpis;
+  zapisz(KLUCZ_PROBY, wszystkie);
+}
+
+// --- Rejestracja i logowanie ---
+// Dodaje konto i od razu loguje. Zwraca komunikat błędu albo null.
+async function zarejestruj(login, haslo) {
   const konta = pobierzKonta();
-  if (konta.some(function (konto) { return konto.login === login; })) {
+  if (znajdzKonto(login)) {
     return 'Taka nazwa użytkownika jest już zajęta.';
   }
-  konta.push({ login: login, haslo: haslo });
+  if (konta.length >= ZASADY.MAKS_KONT) {
+    return `W tej przeglądarce można założyć najwyżej ${ZASADY.MAKS_KONT} kont.`;
+  }
+  const sol = naHex(crypto.getRandomValues(new Uint8Array(16)));
+  const skrot = await skrotHasla(haslo, sol, ZASADY.ITERACJE);
+  konta.push({ login: login, sol: sol, skrot: skrot, iteracje: ZASADY.ITERACJE });
   zapisz(KLUCZ_KONTA, konta);
-  zapisz(KLUCZ_SESJA, login);
+  rozpocznijSesje(login);
   return null;
 }
 
-// Sprawdza dane logowania. Zwraca true, gdy pasują do konta.
-function zaloguj(login, haslo) {
-  const pasuje = pobierzKonta().some(function (konto) {
-    return konto.login === login && konto.haslo === haslo;
-  });
-  if (pasuje) {
-    zapisz(KLUCZ_SESJA, login);
+// Sprawdza dane logowania. Zwraca { ok, komunikat, nieudaneWczesniej }.
+async function zaloguj(login, haslo) {
+  const NIEPOPRAWNE = 'Nieprawidłowa nazwa użytkownika lub hasło.';
+  if (login.length > ZASADY.LOGIN_MAX || haslo.length > ZASADY.HASLO_MAX) {
+    return { ok: false, komunikat: NIEPOPRAWNE };
   }
-  return pasuje;
-}
+  const proby = pobierzProby(login);
+  const teraz = Date.now();
+  if (proby.blokadaDo > teraz) {
+    const sekundy = Math.ceil((proby.blokadaDo - teraz) / 1000);
+    return { ok: false, komunikat: `Zbyt wiele nieudanych prób. Spróbuj ponownie za ${sekundy} s.` };
+  }
 
-function wyloguj() {
-  zapisz(KLUCZ_SESJA, null);
+  const konto = znajdzKonto(login);
+  // Dla nieistniejącego konta też liczymy skrót – odpowiedź trwa podobnie długo
+  const sol = konto ? konto.sol : '00000000000000000000000000000000';
+  const skrot = await skrotHasla(haslo, sol, konto ? konto.iteracje : ZASADY.ITERACJE);
+
+  if (!konto || !rowneTeksty(skrot, konto.skrot)) {
+    proby.nieudane += 1;
+    proby.odOstatniego += 1;
+    if (proby.nieudane >= ZASADY.MAKS_PROB) {
+      proby.nieudane = 0;
+      proby.blokadaDo = teraz + ZASADY.BLOKADA_MS;
+      zapiszProby(login, proby);
+      return { ok: false, komunikat: `Zbyt wiele nieudanych prób. Logowanie zablokowane na ${ZASADY.BLOKADA_MS / 1000} s.` };
+    }
+    zapiszProby(login, proby);
+    return { ok: false, komunikat: NIEPOPRAWNE };
+  }
+
+  zapiszProby(login, { nieudane: 0, blokadaDo: 0, odOstatniego: 0 });
+  rozpocznijSesje(konto.login);
+  return { ok: true, nieudaneWczesniej: proby.odOstatniego };
 }
 
 // ---------------------------------------------------------
@@ -118,32 +346,41 @@ function obsluzRejestracje() {
 
   const komunikat = document.getElementById('rejestracja-komunikat');
   const sukces = document.getElementById('rejestracja-sukces');
+  const przyciskWyslij = formularz.querySelector('button[type="submit"]');
 
-  formularz.addEventListener('submit', function (zdarzenie) {
+  formularz.addEventListener('submit', async function (zdarzenie) {
     zdarzenie.preventDefault();
 
     const login = formularz.elements['login'].value.trim();
     const haslo = formularz.elements['haslo'].value;
     const haslo2 = formularz.elements['haslo2'].value;
 
-    // Proste sprawdzenie formularza (pola są wymagane)
-    if (login === '' || haslo === '') {
-      komunikat.textContent = 'Wpisz nazwę użytkownika i hasło.';
-      return;
-    }
-    if (haslo !== haslo2) {
-      komunikat.textContent = 'Hasła nie są takie same.';
-      return;
-    }
-
-    const blad = zarejestruj(login, haslo);
+    // Walidacja w JS działa także wtedy, gdy ktoś usunie atrybuty HTML5
+    const blad = sprawdzRejestracje(login, haslo, haslo2);
     if (blad) {
       komunikat.textContent = blad;
       return;
     }
 
+    przyciskWyslij.disabled = true;
+    komunikat.textContent = 'Tworzenie konta…';
+    try {
+      const bladZapisu = await zarejestruj(login, haslo);
+      if (bladZapisu) {
+        komunikat.textContent = bladZapisu;
+        return;
+      }
+    } catch (bladKrypto) {
+      console.error('AeroStat: błąd rejestracji', bladKrypto);
+      komunikat.textContent = 'Nie udało się utworzyć konta. Strona wymaga połączenia HTTPS lub adresu 127.0.0.1.';
+      return;
+    } finally {
+      przyciskWyslij.disabled = false;
+    }
+
     // Konto utworzone i zalogowane – pokazujemy potwierdzenie
     komunikat.textContent = '';
+    formularz.reset();
     formularz.hidden = true;
     sukces.hidden = false;
     document.getElementById('rejestracja-login-info').textContent = login;
@@ -262,7 +499,8 @@ function uruchomPanelKonta() {
   odswiezPanelKonta = odswiezWidok;
 
   // --- Logowanie ---
-  formLogowania.addEventListener('submit', function (zdarzenie) {
+  const przyciskZaloguj = formLogowania.querySelector('button[type="submit"]');
+  formLogowania.addEventListener('submit', async function (zdarzenie) {
     zdarzenie.preventDefault();
     const login = formLogowania.elements['login'].value.trim();
     const haslo = formLogowania.elements['haslo'].value;
@@ -271,14 +509,31 @@ function uruchomPanelKonta() {
       bladLogowania.textContent = 'Wpisz nazwę użytkownika i hasło.';
       return;
     }
-    if (!zaloguj(login, haslo)) {
-      bladLogowania.textContent = 'Nieprawidłowa nazwa użytkownika lub hasło.';
+
+    przyciskZaloguj.disabled = true;
+    bladLogowania.textContent = 'Sprawdzanie…';
+    let wynik;
+    try {
+      wynik = await zaloguj(login, haslo);
+    } catch (bladKrypto) {
+      console.error('AeroStat: błąd logowania', bladKrypto);
+      wynik = { ok: false, komunikat: 'Logowanie wymaga połączenia HTTPS lub adresu 127.0.0.1.' };
+    } finally {
+      przyciskZaloguj.disabled = false;
+    }
+
+    if (!wynik.ok) {
+      bladLogowania.textContent = wynik.komunikat;
+      formLogowania.elements['haslo'].value = '';
       return;
     }
 
     bladLogowania.textContent = '';
     formLogowania.reset();
-    komunikatKonta.textContent = '';
+    // Informacja (alert) o nieudanych próbach logowania na to konto
+    komunikatKonta.textContent = wynik.nieudaneWczesniej > 0
+      ? `Uwaga: od ostatniego logowania było ${wynik.nieudaneWczesniej} nieudanych prób logowania na to konto.`
+      : '';
     odswiezWidok();
   });
 
@@ -298,6 +553,10 @@ function uruchomPanelKonta() {
     }
     const nazwa = wybor.value;
     const ulubione = pobierzUlubione(login);
+    if (!LOTNISKA.includes(nazwa)) {
+      komunikatKonta.textContent = 'Wybierz lotnisko z listy.';
+      return;
+    }
     if (ulubione.indexOf(nazwa) !== -1) {
       komunikatKonta.textContent = 'To lotnisko już jest na liście.';
       return;
@@ -309,11 +568,12 @@ function uruchomPanelKonta() {
   });
 
   // --- Blokada pobierania CSV dla niezalogowanych ---
-  // Przyciski „Pobierz CSV” działają tylko po zalogowaniu.
-  // Ta kontrola działa w przeglądarce, więc da się ją obejść (patrz luki.md, P1).
+  // Przyciski eksportu mają atrybut data-wymaga-logowania (wcześniej
+  // rozpoznawaliśmy je po napisie „Pobierz CSV”, co było kruche).
+  // Ta kontrola działa w przeglądarce, więc nie zastępuje kontroli na serwerze.
   document.addEventListener('click', function (zdarzenie) {
-    const przyciskCsv = zdarzenie.target.closest ? zdarzenie.target.closest('button') : null;
-    if (!przyciskCsv || przyciskCsv.textContent.trim() !== 'Pobierz CSV') {
+    const przyciskCsv = zdarzenie.target.closest ? zdarzenie.target.closest('[data-wymaga-logowania]') : null;
+    if (!przyciskCsv) {
       return;
     }
     if (pobierzZalogowanego()) {
@@ -472,4 +732,8 @@ document.addEventListener('DOMContentLoaded', function () {
   uruchomPanelKonta();
   obsluzRejestracje();
   uruchomGwiazdki();
+  // Stare konta z jawnym hasłem zamieniamy na skrót (jednorazowo)
+  if (window.crypto && crypto.subtle) {
+    migrujStareKonta().then(() => odswiezPanelKonta()).catch(blad => console.error('AeroStat: migracja kont', blad));
+  }
 });
