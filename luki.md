@@ -1,113 +1,99 @@
-# Security gaps (luki.md)
+# Security issues register (luki.md)
 
-This file lists the security weaknesses noticed in the AeroStat prototype.
-Following the project rules, these gaps are **documented, not fixed**.
-Each entry says where the gap is, why it matters and how it could be fixed later.
+This file lists the security issues found in AeroStat and what was done about each one.
+The first version kept them on purpose; the security stage (course *Bezpieczeństwo i ochrona danych*)
+fixed or reduced them. Results of the before/after tests are in `testy/testy_bezpieczenstwa.py`
+(22 tests: 9/22 passed before the changes, 22/22 after).
 
-Status values: **open** (present in the code), **planned** (will be added on purpose in a later stage).
+Status values: **fixed** (removed in code), **mitigated** (risk reduced, a limit remains),
+**accepted** (cannot be fixed without a backend; documented).
 
----
-
-## L1. Development server is reachable from the local network
-
-- **Stage:** 1
-- **Where:** running the site with `python -m http.server`
-- **Status:** open
-- **Description:** By default `http.server` listens on all network interfaces, not only on `localhost`.
-  Anyone on the same Wi-Fi network (e.g. at the university or in a dormitory) can open the site
-  using the computer's IP address and port 8000.
-- **Risk:** Other people can browse every file in the project folder while the server is running.
-- **Possible fix:** Start the server bound to the local machine only:
-  `python -m http.server --bind 127.0.0.1`.
-
-## L2. Directory listing and the `.git` folder are served
-
-- **Stage:** 1
-- **Where:** running the site with `python -m http.server` in the repository folder
-- **Status:** open
-- **Description:** `http.server` shows a list of files for every folder without an `index.html`
-  (e.g. `/data/`, `/js/`, `/img/`). It also serves hidden folders, so the whole `.git` folder
-  (commit history, `.git/config` with the remote URL) can be downloaded.
-- **Risk:** Information disclosure. If a token or password were ever stored in `.git/config`
-  or committed by mistake, it could be downloaded from the running server.
-- **Possible fix:** Serve only a separate build/public folder, or use a server configured
-  to block hidden files and disable directory listing.
-
-## L3. No security headers (CSP, clickjacking protection)
-
-- **Stage:** 1
-- **Where:** all HTML pages
-- **Status:** open
-- **Description:** The pages do not set a Content-Security-Policy, `X-Content-Type-Options`,
-  or `frame-ancestors` / `X-Frame-Options`. A static server like `http.server` does not add them either.
-- **Risk:** Any other website can embed the pages in an `<iframe>` (clickjacking). If an
-  injection bug appears later (e.g. with user input in stage 9), nothing limits which scripts can run.
-- **Possible fix:** Add a CSP (e.g. `default-src 'self'`) and `frame-ancestors 'none'`
-  as HTTP headers on a real server (or a CSP `<meta>` tag as a partial measure).
+| ID | Issue | OWASP Top 10:2025 | Risk before | Status |
+|----|-------|-------------------|-------------|--------|
+| P01 | Passwords stored in plain text in `localStorage` | A04, A07 | High | mitigated |
+| P02 | Login state can be forged (plain login name in `localStorage`) | A01, A07 | High | mitigated |
+| P03 | No validation of registration data (length, format, password rules) | A06, A07, A10 | Medium | fixed |
+| P04 | No limit on failed login attempts, no alert | A07, A09 | Medium | mitigated |
+| P05 | Data read from `localStorage` shown in the page without checks | A08, A05 | Medium | fixed |
+| P06 | No integrity check of `data/LOTY.csv` | A08 | Medium | fixed |
+| P07 | Formula injection in exported CSV files | A05 | Medium | fixed |
+| P08 | Technical error details shown to users, no size limit on data | A10 | Low | fixed |
+| P09 | No Content-Security-Policy or other security headers | A02 | Medium | fixed |
+| P10 | Development server open to the local network, folder listing and `.git` served | A02 | High | fixed |
+| P11 | CSV parser copied in four files, no central validation | A06 | Low | fixed |
+| P12 | Unused files; CSV access check based on button text | A06 | Low | fixed |
+| P13 | Registration reveals whether a login name is taken | A07 | Low | accepted |
+| P14 | Access checks (login, CSV download) run only in the browser | A01 | Low | accepted |
+| P15 | Third-party code | A03 | – | not applicable (no external libraries) |
 
 ---
 
-## Deliberate vulnerabilities (stage 9: Konto)
+## P01. Passwords stored in plain text
 
-These gaps were added on purpose, as agreed with the project owner.
-They are not fixed in this version and are kept visible for the course.
+- **Before:** registration saved `{ login, haslo }` in `localStorage`. Anyone with access to the browser could read every password (test T08).
+- **Change:** `js/konto.js` stores only a random 16-byte salt and a PBKDF2-SHA-256 hash (600 000 iterations, Web Crypto API). Old accounts are converted once and the plain password is deleted.
+- **Limit:** a real application keeps password hashes on a server and uses a slow function such as Argon2id. Hashes in the browser can still be copied and attacked offline.
 
-### P1. Accounts stored in the browser with plaintext passwords
+## P02. Forged login state
 
-- **Stage:** 9 (Konto / logowanie)
-- **Status:** open (deliberate)
-- **Where:** `js/konto.js`, `localStorage` keys `aerostat-konta`, `aerostat-sesja`, `aerostat-ulubione`
-- **Description:** Registration saves every account as `{ login, haslo }` in plain text inside
-  the browser's `localStorage`. There is no server and no hashing. Anyone who can open the browser
-  developer tools on the same computer can read all passwords.
-- **Possible fix:** A real backend with hashed passwords (e.g. bcrypt or argon2), server-side sessions
-  and server-side permission checks.
+- **Before:** the session was a plain login name in `localStorage`; typing any name in the console made the page show that user as logged in (test T10).
+- **Change:** the session lives in `sessionStorage` (cleared when the tab closes), expires after 30 minutes without activity and is accepted only if its format is valid and the account exists.
+- **Limit:** a person with access to the browser can still create a session for an existing account. Real sessions need a server and secure, HTTP-only cookies.
 
-### P2. Login state can be forged in the browser
+## P03. No validation of registration data
 
-- **Stage:** 9
-- **Status:** open (deliberate)
-- **Where:** `js/konto.js`, key `aerostat-sesja`
-- **Description:** The "logged in" state is only a plain login name stored in `localStorage`.
-  A person can type any existing login into the console (`localStorage.setItem(...)`) and appear
-  logged in without knowing the password. The check is done only in the page's JavaScript.
-- **Possible fix:** Server-side sessions with secure, HTTP-only cookies, checked on every request.
+- **Before:** any login (300 characters, HTML) and any password (`a`) were accepted (tests T02–T05).
+- **Change:** HTML5 attributes (`required`, `minlength`, `maxlength`, `pattern`), two regular expressions (login, password) and JavaScript rules: equal passwords, password must not contain the login, unique login, at most 20 accounts per browser.
 
-### P3. CSV download restriction is client-side only
+## P04. No limit on failed logins
 
-- **Stage:** 9 (CSV export from stage 7)
-- **Status:** open (deliberate)
-- **Where:** `js/konto.js`, the capture-phase click listener for "Pobierz CSV" buttons
-- **Description:** Downloads are blocked for people who are not logged in only by JavaScript
-  in the same page. Turning off JavaScript, or running the code again in the console, removes
-  the restriction. The data itself (`data/LOTY.csv`) is public anyway.
-- **Possible fix:** Serve restricted files only from a backend that checks the session first.
+- **Before:** unlimited attempts (test T09).
+- **Change:** 5 failed attempts lock the account for 60 seconds; after a successful login the user sees how many failed attempts happened since the last login. Unknown accounts get the same message and similar response time.
+- **Limit:** the counter is stored in the browser and can be cleared; real rate limiting belongs on the server.
 
-### P4. No limits on login attempts and no password rules
+## P05. Unchecked data from `localStorage`
 
-- **Stage:** 9
-- **Status:** open (deliberate)
-- **Where:** `js/konto.js`, functions `zaloguj()` and `zarejestruj()`
-- **Description:** There is no limit on wrong password attempts, no delay and no minimum password length.
-  Passwords like `a` are accepted. A script can try thousands of passwords per second.
-- **Possible fix:** Rate limiting on the server, password length and strength rules,
-  and a short lock after several failed attempts.
+- **Before:** favourite airports were shown exactly as stored, including HTML text and names that do not exist (test T11). Values were inserted with `textContent`, so no code ran, but invalid data was trusted.
+- **Change:** favourites are filtered against the list of 15 airports (allowlist, max 15 items); theme and text-size values are checked against allowed values (test T12); broken JSON is handled (test T13).
 
-### P5. Account data readable by any script on the same site
+## P06. No integrity check of the data file
 
-- **Stage:** 9
-- **Status:** open (deliberate)
-- **Where:** all pages (`localStorage` is shared by the whole site)
-- **Description:** Any script running on this site, including a future injected script, can read
-  `aerostat-konta` and change the stored data. The site has no Content-Security-Policy (see L3).
-- **Possible fix:** Store nothing secret in the browser, and add a CSP header.
+- **Before:** a changed `data/LOTY.csv` was displayed without any warning (test T15).
+- **Change:** `js/dane.js` computes the SHA-256 hash of the downloaded file and compares it with the expected hash. If they differ, no data is shown. `.gitattributes` stops Git from changing line endings in the file.
+- **Note:** after an intended data update, the expected hash in `js/dane.js` must be updated.
 
-### P6. Form input is not sanitized
+## P07. Formula injection in CSV export
 
-- **Stage:** 9
-- **Status:** open (deliberate)
-- **Where:** `js/konto.js`, login and registration forms
-- **Description:** Login and registration only check that the fields are not empty. Names are saved
-  exactly as typed, with no length limit. Values are shown with `textContent`, so they are not run as
-  HTML here, but nothing stops very long or odd values from being stored.
-- **Possible fix:** Length and character rules on the server, and a server-side check of every value.
+- **Before:** text from the data was written to CSV as is. A cell such as `=HYPERLINK(...)` would run as a formula in Excel (test T16).
+- **Change:** one shared export function (`AeroStatDane.pobierzPlikCSV`) quotes text cells and adds `'` before cells starting with `=`, `+`, `-`, `@`, tab or CR. Numbers stay unchanged.
+
+## P08. Technical error messages
+
+- **Before:** the Seasonality page showed messages such as `HTTP 404` from the exception (test T14).
+- **Change:** all data pages show short, user-friendly messages; technical details go only to the browser console. The data file has size and row-count limits, and every row is checked with regular expressions.
+
+## P09. No Content-Security-Policy
+
+- **Before:** an injected inline script ran (test T18).
+- **Change:** every page has a CSP `<meta>` tag (`default-src 'none'; script-src 'self'; style-src 'self'; ...`). `serve.py` also sends CSP and other headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`).
+- **Limit:** GitHub Pages cannot send custom headers, so `frame-ancestors` (clickjacking protection) works only with `serve.py`.
+
+## P10. Development server
+
+- **Before:** `python3 -m http.server` listened on all interfaces, listed folders and served `/.git/config` (test T19).
+- **Change:** `serve.py` listens only on `127.0.0.1`, serves only allowed file types, blocks hidden files and folder listings, and adds security headers.
+
+## P11–P12. Code review findings
+
+- The CSV parser was copied in four page scripts; it is now one module (`js/dane.js`) with validation.
+- Unused files `img/logo.png` and `img/logo.jpg` were removed.
+- Export buttons are marked with `data-wymaga-logowania` instead of being recognised by their label.
+
+## P13–P14. Accepted risks
+
+- Registration must say that a login is taken, so login names can be guessed. Login messages do not reveal it (test T21).
+- The login and the CSV restriction run only in the browser. The data is public, so the impact is low, but a real restriction needs a server.
+
+## P15. Third-party code
+
+The site uses no external libraries, fonts or CDNs. It uses only browser APIs (Web Crypto, Web Speech) and the Python standard library (`serve.py`). Subresource Integrity is therefore not needed. Playwright is used only to run the tests and is not part of the site.

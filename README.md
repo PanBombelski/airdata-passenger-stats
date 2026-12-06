@@ -17,19 +17,39 @@ The first idea was to detect unusual flight routes using OpenSky data. After con
 - **CSV export:** each table can be downloaded with the current filters (UTF-8 with BOM, semicolons, so Excel shows Polish characters correctly). Available to logged-in users.
 - **Theme panel („Motyw”):** light, dark or system theme, larger or smaller text, and reading the page aloud with the browser's built-in speech synthesis.
 - **Account („Konto”):** registration, login and logout. Logged-in users can mark favorite airports with a star (☆ / ★) in tables and airport lists.
+- **Security page („Bezpieczeństwo”, link in the footer):** working demonstrations of SHA-256 hashing and integrity checking, AES-GCM encryption and decryption, and Base64 encoding.
 
-The site uses only HTML, CSS and JavaScript, with no frameworks or external libraries. Charts are drawn as SVG by the project's own code.
+## Libraries and sources
+
+- **No external libraries, fonts or CDNs.** The site uses only HTML, CSS and JavaScript. Charts are drawn as SVG by the project's own code.
+- **Browser APIs:** Web Crypto API (SHA-256, PBKDF2, AES-GCM), Web Speech API (reading the page aloud).
+- **Local server:** `serve.py`, Python standard library only.
+- **Tests only (not part of the site):** [Playwright for Python](https://playwright.dev/python/) runs `testy/testy_bezpieczenstwa.py`.
+- **Data:** dane.gov.pl (link in [Data](#data)).
 
 ## How to run
 
-The pages load `data/LOTY.csv`, which browsers block when an HTML file is opened directly from disk. Run a local server instead:
+The pages load `data/LOTY.csv` and check it with the Web Crypto API, which browsers allow only over HTTPS or on the local machine. Run the included local server:
 
 1. Open a terminal in the project folder.
 2. Start the server:
-   - macOS / Linux: `python3 -m http.server`
-   - Windows: `python -m http.server` (or `py -m http.server`)
-3. Open **http://localhost:8000** in a browser.
+   - macOS / Linux: `python3 serve.py`
+   - Windows: `python serve.py` (or `py serve.py`)
+3. Open **http://127.0.0.1:8000** in a browser.
 4. Stop the server with **Ctrl + C** in the terminal.
+
+`serve.py` listens only on this computer (127.0.0.1), serves only the site's file types, never lists folders or hidden files such as `.git`, and sends security headers. Do not use `python3 -m http.server` for this project.
+
+The site is also published with GitHub Pages (HTTPS): https://panbombelski.github.io/airdata-passenger-stats/
+
+### Running the security tests
+
+```
+pip install playwright
+python -m playwright install chromium
+python3 serve.py            # in one terminal
+python3 testy/testy_bezpieczenstwa.py http://127.0.0.1:8000 testy/wyniki
+```
 
 ## Wireframes
 
@@ -61,12 +81,15 @@ airdata-passenger-stats/
 ├── sezonowosc.html       Seasonality
 ├── kontakt.html          Contact and data sources ("Media")
 ├── rejestracja.html      Account registration
+├── bezpieczenstwo.html   Hashing, encryption and encoding demonstrations
 ├── css/
 │   └── style.css         All styles, colors as variables for both themes
 ├── js/
+│   ├── dane.js           Shared data loading: SHA-256 check, row validation, safe CSV export
 │   ├── theme.js          Theme panel: colors, text size, reading aloud
 │   ├── menu.js           Mobile menu (☰)
-│   ├── konto.js          Account panel, registration, favorites, CSV access
+│   ├── konto.js          Accounts (PBKDF2 password hashes), favorites, CSV access
+│   ├── demo.js           Security page demonstrations
 │   ├── ranking.js
 │   ├── porownywarka.js
 │   ├── zmiany.js
@@ -75,7 +98,10 @@ airdata-passenger-stats/
 ├── data/
 │   └── LOTY.csv
 ├── design/               Wireframes (SVG and draw.io)
-├── luki.md               List of known security weaknesses
+├── testy/
+│   └── testy_bezpieczenstwa.py   22 automated security tests
+├── serve.py              Local server with security settings
+├── luki.md               Security issues register
 ├── README.md
 └── README.pl.md
 ```
@@ -86,12 +112,20 @@ airdata-passenger-stats/
 2. **Build:** done. Static HTML, CSS and JavaScript prototype with data loaded from the CSV file.
 3. **Analysis:** done. Ranking, comparison, changes and seasonality.
 4. **Export:** done. CSV download of the filtered data.
-5. **Verification and security (next):** fixing the weaknesses listed in [`luki.md`](luki.md), test scenarios and a before/after report.
-6. **Delivery:** deployment instructions.
+5. **Verification and security:** done. Issues listed and fixed in [`luki.md`](luki.md), 22 automated security tests (9/22 passed before the changes, 22/22 after).
+6. **Delivery:** done. Local server `serve.py` and GitHub Pages (HTTPS).
 
 ## Security
 
-Security weaknesses are kept on purpose in this version and documented in [`luki.md`](luki.md). This includes the account system: accounts and passwords are stored in plain text in the browser's `localStorage`, and the login and CSV restrictions work only in the browser. **Do not use a real password when testing.** These issues will be addressed in the next stage.
+The security stage is documented in [`luki.md`](luki.md). Main changes:
+
+- passwords are never stored: only a salt and a PBKDF2-SHA-256 hash (600 000 iterations),
+- registration and login are validated (HTML5, regular expressions, JavaScript rules) and limited to 5 failed attempts,
+- the data file is checked with SHA-256 before it is shown,
+- CSV export is protected against formula injection,
+- every page has a Content-Security-Policy; `serve.py` adds security headers.
+
+The site has no backend, so accounts work only in one browser and can be changed by a person with access to it. **Do not use a real password when testing.**
 
 ## Context
 

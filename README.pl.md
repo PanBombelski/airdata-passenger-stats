@@ -17,19 +17,39 @@ Pierwszy pomysł polegał na wykrywaniu nietypowych tras lotniczych na podstawie
 - **Eksport CSV:** każdą tabelę można pobrać z aktualnymi filtrami (UTF-8 z BOM i średnikami, żeby Excel poprawnie pokazywał polskie znaki). Dostępny dla zalogowanych.
 - **Panel „Motyw”:** motyw jasny, ciemny lub zgodny z systemem, powiększanie i pomniejszanie liter oraz czytanie strony na głos (wbudowana funkcja przeglądarki).
 - **Konto:** rejestracja, logowanie i wylogowanie. Zalogowani mogą oznaczać ulubione lotniska gwiazdką (☆ / ★) w tabelach i listach lotnisk.
+- **Strona „Bezpieczeństwo” (link w stopce):** działające demonstracje skrótu SHA-256 i kontroli integralności, szyfrowania i deszyfrowania AES-GCM oraz kodowania Base64.
 
-Strona używa wyłącznie HTML, CSS i JavaScriptu, bez frameworków i zewnętrznych bibliotek. Wykresy są rysowane w SVG przez własny kod projektu.
+## Biblioteki i źródła
+
+- **Brak zewnętrznych bibliotek, czcionek i CDN.** Strona używa wyłącznie HTML, CSS i JavaScriptu. Wykresy są rysowane w SVG przez własny kod projektu.
+- **Funkcje przeglądarki:** Web Crypto API (SHA-256, PBKDF2, AES-GCM), Web Speech API (czytanie strony na głos).
+- **Lokalny serwer:** `serve.py`, tylko biblioteka standardowa Pythona.
+- **Tylko do testów (nie jest częścią strony):** [Playwright dla Pythona](https://playwright.dev/python/) uruchamia `testy/testy_bezpieczenstwa.py`.
+- **Dane:** dane.gov.pl (link w sekcji [Dane](#dane)).
 
 ## Jak uruchomić
 
-Strony wczytują plik `data/LOTY.csv`, a przeglądarka blokuje to przy otwieraniu pliku HTML bezpośrednio z dysku. Dlatego trzeba uruchomić lokalny serwer:
+Strony wczytują plik `data/LOTY.csv` i sprawdzają go przez Web Crypto API, na co przeglądarka pozwala tylko przez HTTPS albo na własnym komputerze. Uruchom dołączony serwer:
 
 1. Otwórz terminal w folderze projektu.
 2. Uruchom serwer:
-   - macOS / Linux: `python3 -m http.server`
-   - Windows: `python -m http.server` (albo `py -m http.server`)
-3. Otwórz w przeglądarce **http://localhost:8000**.
+   - macOS / Linux: `python3 serve.py`
+   - Windows: `python serve.py` (albo `py serve.py`)
+3. Otwórz w przeglądarce **http://127.0.0.1:8000**.
 4. Serwer wyłączysz, naciskając w terminalu **Ctrl + C**.
+
+`serve.py` działa tylko na tym komputerze (127.0.0.1), udostępnia tylko pliki strony, nie pokazuje listy plików ani plików ukrytych (np. `.git`) i wysyła nagłówki bezpieczeństwa. Nie używaj w tym projekcie `python3 -m http.server`.
+
+Strona jest też opublikowana przez GitHub Pages (HTTPS): https://panbombelski.github.io/airdata-passenger-stats/
+
+### Testy bezpieczeństwa
+
+```
+pip install playwright
+python -m playwright install chromium
+python3 serve.py            # w jednym terminalu
+python3 testy/testy_bezpieczenstwa.py http://127.0.0.1:8000 testy/wyniki
+```
 
 ## Makiety
 
@@ -61,12 +81,15 @@ airdata-passenger-stats/
 ├── sezonowosc.html       Sezonowość
 ├── kontakt.html          Kontakt i źródła danych („Media”)
 ├── rejestracja.html      Zakładanie konta
+├── bezpieczenstwo.html   Demonstracje: skrót, szyfrowanie, kodowanie
 ├── css/
 │   └── style.css         Wszystkie style, kolory jako zmienne dla obu motywów
 ├── js/
+│   ├── dane.js           Wspólne wczytywanie danych: kontrola SHA-256, walidacja wierszy, bezpieczny eksport CSV
 │   ├── theme.js          Panel „Motyw”: kolory, wielkość liter, czytanie na głos
 │   ├── menu.js           Menu na telefonie (☰)
-│   ├── konto.js          Panel konta, rejestracja, ulubione, dostęp do CSV
+│   ├── konto.js          Konta (skróty haseł PBKDF2), ulubione, dostęp do CSV
+│   ├── demo.js           Demonstracje na stronie „Bezpieczeństwo”
 │   ├── ranking.js
 │   ├── porownywarka.js
 │   ├── zmiany.js
@@ -75,7 +98,10 @@ airdata-passenger-stats/
 ├── data/
 │   └── LOTY.csv
 ├── design/               Makiety (SVG i draw.io)
-├── luki.md               Lista znanych luk bezpieczeństwa
+├── testy/
+│   └── testy_bezpieczenstwa.py   22 automatyczne testy bezpieczeństwa
+├── serve.py              Lokalny serwer z ustawieniami bezpieczeństwa
+├── luki.md               Rejestr problemów bezpieczeństwa
 ├── README.md
 └── README.pl.md
 ```
@@ -86,12 +112,20 @@ airdata-passenger-stats/
 2. **Implementacja:** zrobione. Prototyp w HTML, CSS i JavaScript z danymi wczytywanymi z pliku CSV.
 3. **Analiza:** zrobione. Ranking, porównywarka, zmiany i sezonowość.
 4. **Eksport:** zrobione. Pobieranie przefiltrowanych danych jako CSV.
-5. **Weryfikacja i bezpieczeństwo (następny):** naprawa luk opisanych w [`luki.md`](luki.md), scenariusze testowe i raport PRZED/PO.
-6. **Wdrożenie:** instrukcja uruchomienia.
+5. **Weryfikacja i bezpieczeństwo:** zrobione. Problemy opisane i poprawione w [`luki.md`](luki.md), 22 automatyczne testy bezpieczeństwa (przed zmianami zaliczone 9/22, po zmianach 22/22).
+6. **Wdrożenie:** zrobione. Lokalny serwer `serve.py` i GitHub Pages (HTTPS).
 
 ## Bezpieczeństwo
 
-Luki bezpieczeństwa są w tej wersji celowo i są opisane w [`luki.md`](luki.md). Dotyczy to też kont: konta i hasła są zapisane zwykłym tekstem w `localStorage` przeglądarki, a logowanie i blokada pobierania CSV działają tylko w przeglądarce. **Nie używaj prawdziwego hasła podczas testów.** Luki zostaną poprawione w kolejnym etapie.
+Etap bezpieczeństwa jest opisany w [`luki.md`](luki.md). Najważniejsze zmiany:
+
+- hasła nie są zapisywane: tylko sól i skrót PBKDF2-SHA-256 (600 000 iteracji),
+- rejestracja i logowanie są walidowane (HTML5, wyrażenia regularne, reguły JavaScript), a liczba nieudanych prób jest ograniczona do 5,
+- plik z danymi jest sprawdzany skrótem SHA-256, zanim zostanie pokazany,
+- eksport CSV jest chroniony przed wstrzykiwaniem formuł,
+- każda strona ma Content-Security-Policy; `serve.py` dodaje nagłówki bezpieczeństwa.
+
+Strona nie ma backendu, więc konta działają tylko w jednej przeglądarce i mogą zostać zmienione przez osobę z dostępem do niej. **Nie używaj prawdziwego hasła podczas testów.**
 
 ## Kontekst
 
